@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MinerU · Batch PDF → Markdown</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@300;400;500;600&display=swap');
+
+:root {
+  --bg:        #0d0f12;
+  --surface:   #161a1f;
+  --border:    #232831;
+  --border-hi: #2e3743;
+  --text:      #e2e8f0;
+  --muted:     #64748b;
+  --accent:    #38bdf8;
+  --accent2:   #818cf8;
+  --success:   #34d399;
+  --warn:      #fbbf24;
+  --danger:    #f87171;
+  --mono:      'JetBrains Mono', monospace;
+  --sans:      'Inter', system-ui, sans-serif;
+  --radius:    10px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;min-height:100vh;display:flex;flex-direction:column}
+
+/* ── header ── */
+header{border-bottom:1px solid var(--border);padding:14px 28px;display:flex;align-items:center;gap:14px;background:var(--surface)}
+.logo-mark{width:32px;height:32px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:8px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-weight:600;font-size:12px;color:#0d0f12;flex-shrink:0}
+header h1{font-size:15px;font-weight:600;letter-spacing:-.3px}
+header p{font-size:11px;color:var(--muted)}
+.header-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;font-family:var(--mono);padding:3px 8px;border-radius:20px;border:1px solid var(--border-hi);color:var(--muted);text-decoration:none}
+.badge.online{border-color:rgba(52,211,153,.3);color:var(--success)}
+
+/* ── layout ── */
+main{flex:1;display:grid;grid-template-columns:360px 1fr;overflow:hidden;height:calc(100vh - 62px)}
+
+/* ── left panel ── */
+.panel-left{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto}
+.section{padding:16px 20px;border-bottom:1px solid var(--border)}
+.section-title{font-size:10.5px;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px}
+
+.field{margin-bottom:12px}
+.field label{display:block;font-size:11px;color:var(--muted);margin-bottom:4px}
+.field input,.field select{width:100%;background:var(--bg);border:1px solid var(--border-hi);border-radius:var(--radius);color:var(--text);padding:8px 11px;font-size:12px;font-family:var(--mono);outline:none;transition:border-color .15s}
+.field input:focus,.field select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.08)}
+.field select option{background:var(--surface)}
+.field input::placeholder{color:var(--border-hi)}
+
+.toggle-row{display:flex;align-items:center;justify-content:space-between;padding:5px 0}
+.toggle-row span{font-size:12px}
+.toggle{position:relative;width:34px;height:18px;cursor:pointer}
+.toggle input{display:none}
+.toggle-track{position:absolute;inset:0;background:var(--border-hi);border-radius:20px;transition:background .2s}
+.toggle-thumb{position:absolute;top:2px;left:2px;width:14px;height:14px;background:white;border-radius:50%;transition:transform .2s}
+.toggle input:checked ~ .toggle-track{background:var(--accent)}
+.toggle input:checked ~ .toggle-thumb{transform:translateX(16px)}
+
+/* ── drop zone ── */
+.drop-zone{border:1.5px dashed var(--border-hi);border-radius:var(--radius);padding:22px 16px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.drop-zone:hover,.drop-zone.drag-over{border-color:var(--accent);background:rgba(56,189,248,.04)}
+.drop-zone input{display:none}
+.drop-icon{font-size:24px;margin-bottom:6px}
+.drop-zone p{font-size:11px;color:var(--muted)}
+.drop-zone strong{color:var(--accent)}
+
+/* ── file queue ── */
+.queue-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.queue-count{font-size:11px;font-family:var(--mono);color:var(--muted)}
+.queue-list{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow-y:auto}
+.queue-item{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;transition:border-color .15s}
+.queue-item.processing{border-color:rgba(56,189,248,.35)}
+.queue-item.done{border-color:rgba(52,211,153,.3)}
+.queue-item.error{border-color:rgba(248,113,113,.3)}
+.qi-name{font-size:11.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qi-size{font-size:10px;color:var(--muted);margin-top:1px}
+.qi-bar{height:2px;background:var(--border);border-radius:2px;margin-top:5px;overflow:hidden}
+.qi-bar-fill{height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+.qi-bar-fill.done{background:var(--success)}
+.qi-bar-fill.error{background:var(--danger)}
+.qi-status{font-size:10px;font-family:var(--mono);white-space:nowrap}
+.qi-status.wait{color:var(--warn)}
+.qi-status.ok{color:var(--success)}
+.qi-status.err{color:var(--danger)}
+.qi-status.idle{color:var(--muted)}
+.qi-remove{cursor:pointer;color:var(--muted);font-size:13px;line-height:1;padding:2px 4px;border-radius:4px;transition:color .15s;background:none;border:none}
+.qi-remove:hover{color:var(--danger)}
+
+/* ── global progress ── */
+.batch-progress{padding:14px 20px;border-bottom:1px solid var(--border)}
+.bp-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+.bp-label{font-size:11px;font-family:var(--mono);color:var(--muted)}
+.bp-count{font-size:11px;font-family:var(--mono);color:var(--text)}
+.bp-bar{height:4px;background:var(--border);border-radius:4px;overflow:hidden}
+.bp-fill{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:4px;transition:width .4s ease}
+
+/* ── buttons ── */
+.btn{width:100%;padding:10px;border:none;border-radius:var(--radius);font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s,transform .1s;font-family:var(--sans);display:flex;align-items:center;justify-content:center;gap:7px}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#0d0f12}
+.btn-primary:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn-ghost{background:transparent;border:1px solid var(--border-hi);color:var(--text);font-weight:400;font-size:12px}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
+.btn-ghost:disabled{opacity:.4;cursor:not-allowed}
+.btn-row{display:flex;gap:7px}
+.btn-row .btn{font-size:11.5px;padding:8px}
+
+/* ── log ── */
+.status-box{margin-top:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:10px;font-family:var(--mono);font-size:11px;min-height:44px;max-height:90px;overflow-y:auto;display:flex;flex-direction:column;gap:3px}
+.log-line{display:flex;gap:7px}
+.log-time{color:var(--muted);flex-shrink:0}
+.log-ok{color:var(--success)}.log-err{color:var(--danger)}.log-wait{color:var(--warn)}.log-info{color:var(--text)}
+
+/* ── right panel ── */
+.panel-right{display:flex;flex-direction:column;overflow:hidden}
+
+/* ── results tabs (file selector) ── */
+.results-nav{border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:0;overflow-x:auto;min-height:42px}
+.results-nav::-webkit-scrollbar{height:3px}
+.results-nav::-webkit-scrollbar-thumb{background:var(--border-hi)}
+.rn-tab{padding:10px 16px;font-size:12px;cursor:pointer;color:var(--muted);white-space:nowrap;border-bottom:2px solid transparent;transition:color .15s,border-color .15s;user-select:none;display:flex;align-items:center;gap:6px}
+.rn-tab:hover{color:var(--text)}
+.rn-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.rn-tab .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.rn-tab.done .dot{background:var(--success)}
+.rn-tab.error .dot{background:var(--danger)}
+.rn-tab.processing .dot{background:var(--warn)}
+
+/* ── output toolbar ── */
+.output-toolbar{border-bottom:1px solid var(--border);padding:8px 18px;display:flex;align-items:center;gap:8px;background:var(--surface)}
+.view-tabs{display:flex;gap:2px;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:2px}
+.view-tab{padding:4px 12px;border-radius:5px;font-size:11.5px;cursor:pointer;color:var(--muted);transition:background .15s,color .15s;user-select:none}
+.view-tab.active{background:var(--border-hi);color:var(--text)}
+.spacer{flex:1}
+.btn-sm{padding:5px 12px;font-size:11px;border:1px solid var(--border-hi);background:transparent;border-radius:6px;color:var(--muted);cursor:pointer;font-family:var(--sans);transition:color .15s,border-color .15s;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.btn-sm:hover{color:var(--accent);border-color:var(--accent)}
+.btn-sm:disabled{opacity:.35;cursor:not-allowed}
+.btn-sm.success{border-color:rgba(52,211,153,.4);color:var(--success)}
+
+/* ── output area ── */
+.output-area{flex:1;overflow:hidden;position:relative}
+#md-raw,#md-preview{position:absolute;inset:0;overflow:auto;padding:22px 26px}
+#md-raw{font-family:var(--mono);font-size:12.5px;line-height:1.75;color:var(--text);white-space:pre-wrap;word-break:break-word}
+#md-raw.hidden,#md-preview.hidden{display:none}
+#md-preview{font-family:var(--sans);font-size:14px;line-height:1.75;max-width:760px;color:var(--text)}
+#md-preview h1,#md-preview h2,#md-preview h3,#md-preview h4{font-weight:600;margin:1.2em 0 .4em;color:#f1f5f9}
+#md-preview h1{font-size:1.55em}
+#md-preview h2{font-size:1.3em;border-bottom:1px solid var(--border);padding-bottom:.3em}
+#md-preview h3{font-size:1.12em}
+#md-preview p{margin-bottom:.75em}
+#md-preview a{color:var(--accent);text-decoration:none}
+#md-preview code{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:.87em}
+#md-preview pre{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;overflow-x:auto;margin:1em 0}
+#md-preview pre code{background:none;border:none;padding:0;font-size:.91em}
+#md-preview table{border-collapse:collapse;width:100%;margin:1em 0;font-size:.88em}
+#md-preview th,#md-preview td{border:1px solid var(--border);padding:6px 11px;text-align:left}
+#md-preview th{background:var(--surface);color:var(--muted);font-weight:500;font-size:.82em;text-transform:uppercase}
+#md-preview blockquote{border-left:3px solid var(--accent2);margin:1em 0;padding:.4em .9em;color:var(--muted);background:var(--surface);border-radius:0 var(--radius) var(--radius) 0}
+#md-preview ul,#md-preview ol{padding-left:1.5em;margin-bottom:.75em}
+#md-preview li{margin-bottom:.25em}
+#md-preview img{max-width:100%;border-radius:8px;margin:.5em 0}
+#md-preview hr{border:none;border-top:1px solid var(--border);margin:1.4em 0}
+
+/* empty state */
+.empty-state{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);gap:10px;pointer-events:none}
+.empty-state svg{opacity:.2}
+.empty-state p{font-size:12px}
+
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border-hi);border-radius:4px}
+
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{width:13px;height:13px;border:2px solid rgba(56,189,248,.25);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;display:inline-block;flex-shrink:0}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.dot-pulse{animation:pulse 1.4s infinite}
+
+#toast{position:fixed;bottom:20px;right:20px;background:var(--surface);border:1px solid var(--border-hi);border-radius:var(--radius);padding:10px 16px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:100;max-width:280px}
+#toast.show{opacity:1;pointer-events:auto}
+#toast.ok{border-color:rgba(52,211,153,.4);color:var(--success)}
+#toast.err{border-color:rgba(248,113,113,.4);color:var(--danger)}
+
+@media(max-width:768px){main{grid-template-columns:1fr;height:auto}.panel-left{height:auto;overflow:visible}.panel-right{height:60vh}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">Mu</div>
+  <div>
+    <h1>MinerU · Batch Converter</h1>
+    <p>Convierte carpetas completas de PDF, DOCX, PPTX, XLSX e imágenes a Markdown</p>
+  </div>
+  <div class="header-right">
+    <span class="badge online">● API Online</span>
+    <a href="https://mineru.net/apiManage" target="_blank" class="badge">Obtener Token →</a>
+  </div>
+</header>
+
+<main>
+  <!-- ══ LEFT PANEL ══ -->
+  <div class="panel-left">
+
+    <!-- Auth -->
+    <div class="section">
+      <div class="section-title">Autenticación</div>
+      <div class="field">
+        <label>MinerU API Token</label>
+        <input type="password" id="token" placeholder="eyJ..." autocomplete="off">
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="saveToken()">💾 Guardar</button>
+        <button class="btn btn-ghost" onclick="clearToken()">🗑 Borrar</button>
+      </div>
+    </div>
+
+    <!-- File queue -->
+    <div class="section">
+      <div class="section-title">Cola de documentos</div>
+
+      <!-- Drop zone — multiple + webkitdirectory toggle -->
+      <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <input type="file" id="file-input" multiple
+               accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.gif,.bmp,.html">
+        <div class="drop-icon">📂</div>
+        <p><strong>Arrastra archivos o carpetas</strong> aquí</p>
+        <p style="margin-top:3px">PDF · DOCX · PPTX · XLSX · PNG · JPG · HTML</p>
+      </div>
+
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-ghost" onclick="triggerFolderPick()" title="Seleccionar carpeta completa">📁 Carpeta</button>
+        <button class="btn btn-ghost" onclick="triggerFilePick()" title="Seleccionar archivos individuales">📄 Archivos</button>
+        <button class="btn btn-ghost" onclick="clearQueue()" id="btn-clear-queue" style="color:var(--danger);border-color:rgba(248,113,113,.3)">✕ Vaciar</button>
+      </div>
+      <input type="file" id="folder-input" multiple webkitdirectory style="display:none">
+
+      <!-- Queue list -->
+      <div style="margin-top:12px">
+        <div class="queue-header">
+          <span class="section-title" style="margin-bottom:0">Archivos en cola</span>
+          <span class="queue-count" id="queue-count">0 archivos</span>
+        </div>
+        <div class="queue-list" id="queue-list">
+          <div style="font-size:11px;color:var(--muted);padding:8px 0;text-align:center">Sin archivos todavía</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Options -->
+    <div class="section">
+      <div class="section-title">Opciones de parseo</div>
+      <div class="field">
+        <label>Modelo</label>
+        <select id="model">
+          <option value="pipeline" selected>Pipeline (rápido, recomendado)</option>
+          <option value="vlm">VLM (máxima precisión, fórmulas)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Idioma</label>
+        <select id="language">
+          <option value="es">Español</option>
+          <option value="en" selected>English</option>
+          <option value="ch">中文</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
+          <option value="pt">Português</option>
+          <option value="it">Italiano</option>
+          <option value="ar">العربية</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Concurrencia (tareas paralelas)</label>
+        <select id="concurrency">
+          <option value="1">1 — secuencial</option>
+          <option value="2">2</option>
+          <option value="3" selected>3 — recomendado</option>
+          <option value="5">5</option>
+        </select>
+      </div>
+      <div class="toggle-row">
+        <span>Reconocimiento OCR</span>
+        <label class="toggle"><input type="checkbox" id="ocr"><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+      </div>
+      <div class="toggle-row">
+        <span>Fórmulas LaTeX</span>
+        <label class="toggle"><input type="checkbox" id="formula" checked><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+      </div>
+      <div class="toggle-row">
+        <span>Extracción de tablas</span>
+        <label class="toggle"><input type="checkbox" id="tables" checked><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+      </div>
+    </div>
+
+    <!-- Batch progress -->
+    <div class="batch-progress" id="batch-progress" style="display:none">
+      <div class="bp-row">
+        <span class="bp-label">Progreso del lote</span>
+        <span class="bp-count" id="bp-count">0 / 0</span>
+      </div>
+      <div class="bp-bar"><div class="bp-fill" id="bp-fill"></div></div>
+    </div>
+
+    <!-- Actions -->
+    <div class="section" style="border-bottom:none">
+      <button class="btn btn-primary" id="parse-btn" onclick="startBatch()">
+        <span>⚡ Procesar lote</span>
+      </button>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn btn-ghost" id="btn-stop" onclick="stopBatch()" disabled>⏹ Detener</button>
+        <button class="btn btn-ghost" id="btn-dl-all" onclick="downloadAll()" disabled>📦 Descargar todo (.zip)</button>
+      </div>
+      <div class="status-box" id="log"></div>
+    </div>
+  </div>
+
+  <!-- ══ RIGHT PANEL ══ -->
+  <div class="panel-right">
+    <!-- File result tabs -->
+    <div class="results-nav" id="results-nav">
+      <div style="padding:0 16px;font-size:11px;color:var(--muted);white-space:nowrap;display:flex;align-items:center">
+        Los resultados aparecerán aquí
+      </div>
+    </div>
+
+    <!-- Output toolbar -->
+    <div class="output-toolbar">
+      <div class="view-tabs">
+        <div class="view-tab active" id="tab-raw" onclick="switchTab('raw')">Markdown</div>
+        <div class="view-tab" id="tab-preview" onclick="switchTab('preview')">Preview</div>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn-sm" id="btn-copy" onclick="copyMarkdown()" disabled>📋 Copiar</button>
+      <button class="btn-sm" id="btn-download" onclick="downloadCurrent()" disabled>⬇ .md</button>
+    </div>
+
+    <!-- Output content -->
+    <div class="output-area">
+      <div class="empty-state" id="empty-state">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        <p>Añade archivos a la cola y pulsa "Procesar lote"</p>
+      </div>
+      <pre id="md-raw" class="hidden"></pre>
+      <div id="md-preview" class="hidden"></div>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script>
+// ════════════════════════════════════════════
+//  State
+// ════════════════════════════════════════════
+const API_BASE = 'https://mineru.net/api/v4';
+const LS_TOKEN = 'mineru_token';
+
+// queue: [{id, file, name, size, status:'idle'|'uploading'|'processing'|'done'|'error', md:'', error:''}]
+let queue = [];
+let results = {};       // id -> markdown string
+let activeTab = null;   // queue item id currently shown
+let batchRunning = false;
+let stopRequested = false;
+let idCounter = 0;
+
+// ════════════════════════════════════════════
+//  Init
+// ════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = localStorage.getItem(LS_TOKEN);
+  if (saved) { document.getElementById('token').value = saved; addLog('ok','Token cargado'); }
+
+  // Drop zone
+  const dz = document.getElementById('drop-zone');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag-over');
+    const items = e.dataTransfer.items;
+    if (items) {
+      // support folder drop via DataTransferItem API
+      const entries = [];
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i].webkitGetAsEntry?.();
+        if (entry) entries.push(entry);
+      }
+      if (entries.length) { processEntries(entries); return; }
+    }
+    addFilesToQueue([...e.dataTransfer.files]);
+  });
+
+  document.getElementById('file-input').addEventListener('change', e => {
+    addFilesToQueue([...e.target.files]);
+    e.target.value = '';
+  });
+  document.getElementById('folder-input').addEventListener('change', e => {
+    addFilesToQueue([...e.target.files]);
+    e.target.value = '';
+  });
+});
+
+function triggerFilePick()   { document.getElementById('file-input').click(); }
+function triggerFolderPick() { document.getElementById('folder-input').click(); }
+
+// ════════════════════════════════════════════
+//  Drag-and-drop folder traversal
+// ════════════════════════════════════════════
+function processEntries(entries) {
+  const files = [];
+  let pending = 0;
+  function traverse(entry) {
+    if (entry.isFile) {
+      pending++;
+      entry.file(f => { files.push(f); pending--; if (!pending) addFilesToQueue(files); });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      function read() {
+        reader.readEntries(batch => {
+          if (!batch.length) return;
+          batch.forEach(traverse);
+          read();
+        });
+      }
+      read();
+    }
+  }
+  entries.forEach(traverse);
+  // fallback if no files discovered
+  setTimeout(() => { if (!pending && !files.length) toast('No se encontraron archivos compatibles','err'); }, 1000);
+}
+
+// ════════════════════════════════════════════
+//  Queue management
+// ════════════════════════════════════════════
+const ALLOWED = new Set(['pdf','doc','docx','ppt','pptx','xls','xlsx','png','jpg','jpeg','webp','gif','bmp','html']);
+
+function addFilesToQueue(files) {
+  let added = 0;
+  files.forEach(f => {
+    const ext = f.name.split('.').pop().toLowerCase();
+    if (!ALLOWED.has(ext)) return;
+    // avoid dupes by name+size
+    if (queue.find(q => q.name === f.name && q.size === f.size)) return;
+    const item = { id: ++idCounter, file: f, name: f.name, size: f.size, status: 'idle', md: '', error: '' };
+    queue.push(item);
+    added++;
+  });
+  if (added) { toast(`${added} archivo(s) añadido(s) a la cola`, 'ok'); renderQueue(); }
+  else if (files.length) toast('Los archivos ya estaban en cola o no son compatibles','err');
+}
+
+function removeFromQueue(id) {
+  queue = queue.filter(q => q.id !== id);
+  if (activeTab === id) { activeTab = null; clearViewer(); }
+  renderQueue();
+  renderResultTabs();
+  updateBatchProgress();
+}
+
+function clearQueue() {
+  if (batchRunning) { toast('Detén el proceso primero', 'err'); return; }
+  queue = []; results = {}; activeTab = null;
+  clearViewer(); renderQueue(); renderResultTabs(); updateBatchProgress();
+  document.getElementById('batch-progress').style.display = 'none';
+  document.getElementById('btn-dl-all').disabled = true;
+  toast('Cola vaciada', 'ok');
+}
+
+function renderQueue() {
+  const list = document.getElementById('queue-list');
+  document.getElementById('queue-count').textContent = `${queue.length} archivo${queue.length!==1?'s':''}`;
+  if (!queue.length) {
+    list.innerHTML = '<div style="font-size:11px;color:var(--muted);padding:8px 0;text-align:center">Sin archivos todavía</div>';
+    return;
+  }
+  list.innerHTML = '';
+  queue.forEach(item => {
+    const div = document.createElement('div');
+    div.className = `queue-item ${item.status === 'done' ? 'done' : item.status === 'error' ? 'error' : item.status === 'uploading' || item.status === 'processing' ? 'processing' : ''}`;
+    div.id = `qi-${item.id}`;
+
+    const pct = item.status === 'done' ? 100 : item.status === 'error' ? 100 : 0;
+    const barClass = item.status === 'done' ? 'done' : item.status === 'error' ? 'error' : '';
+    const statusText = { idle:'en cola', uploading:'subiendo…', processing:'procesando…', done:'✓ listo', error:'✗ error' }[item.status] || '';
+    const statusClass = { idle:'idle', uploading:'wait', processing:'wait', done:'ok', error:'err' }[item.status] || 'idle';
+
+    div.innerHTML = `
+      <div style="min-width:0">
+        <div class="qi-name" title="${item.name}">${item.name}</div>
+        <div class="qi-size">${fmtSize(item.size)}</div>
+        <div class="qi-bar"><div class="qi-bar-fill ${barClass}" id="qibar-${item.id}" style="width:${pct}%"></div></div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+        <span class="qi-status ${statusClass}" id="qistat-${item.id}">${statusText}</span>
+        ${item.status === 'done' ? `<button class="btn-sm" onclick="showResult(${item.id})" style="padding:2px 8px;font-size:10px">Ver</button>` : ''}
+        ${item.status !== 'processing' && item.status !== 'uploading' ? `<button class="qi-remove" onclick="removeFromQueue(${item.id})" title="Quitar">✕</button>` : ''}
+      </div>
+    `;
+    // click to preview if done
+    if (item.status === 'done') div.style.cursor = 'pointer', div.addEventListener('click', e => { if (!e.target.closest('button')) showResult(item.id); });
+    list.appendChild(div);
+  });
+}
+
+function updateQueueItem(id, patch) {
+  const item = queue.find(q => q.id === id);
+  if (!item) return;
+  Object.assign(item, patch);
+  renderQueue();
+  renderResultTabs();
+  updateBatchProgress();
+}
+
+// ════════════════════════════════════════════
+//  Batch progress bar
+// ════════════════════════════════════════════
+function updateBatchProgress() {
+  if (!queue.length) return;
+  const done = queue.filter(q => q.status === 'done' || q.status === 'error').length;
+  const pct = Math.round(done / queue.length * 100);
+  document.getElementById('bp-fill').style.width = pct + '%';
+  document.getElementById('bp-count').textContent = `${done} / ${queue.length}`;
+}
+
+// ════════════════════════════════════════════
+//  Result tabs (top of right panel)
+// ════════════════════════════════════════════
+function renderResultTabs() {
+  const nav = document.getElementById('results-nav');
+  const doneItems = queue.filter(q => q.status === 'done' || q.status === 'error' || q.status === 'processing');
+  if (!doneItems.length) {
+    nav.innerHTML = '<div style="padding:0 16px;font-size:11px;color:var(--muted);white-space:nowrap;display:flex;align-items:center">Los resultados aparecerán aquí</div>';
+    return;
+  }
+  nav.innerHTML = '';
+  doneItems.forEach(item => {
+    const tab = document.createElement('div');
+    tab.className = `rn-tab ${item.status} ${activeTab === item.id ? 'active' : ''}`;
+    tab.innerHTML = `<span class="dot"></span>${item.name.replace(/\.[^.]+$/,'')}`;
+    tab.onclick = () => showResult(item.id);
+    nav.appendChild(tab);
+  });
+}
+
+// ════════════════════════════════════════════
+//  Start batch
+// ════════════════════════════════════════════
+async function startBatch() {
+  const token = document.getElementById('token').value.trim();
+  if (!token) { toast('Introduce tu API Token primero','err'); return; }
+  if (!queue.length) { toast('Añade archivos a la cola primero','err'); return; }
+  if (batchRunning) return;
+
+  batchRunning = true; stopRequested = false;
+  document.getElementById('parse-btn').disabled = true;
+  document.getElementById('parse-btn').innerHTML = '<div class="spinner"></div> Procesando…';
+  document.getElementById('btn-stop').disabled = false;
+  document.getElementById('batch-progress').style.display = 'block';
+  document.getElementById('btn-dl-all').disabled = true;
+
+  const opts = {
+    model:   document.getElementById('model').value,
+    language:document.getElementById('language').value,
+    is_ocr:  document.getElementById('ocr').checked,
+    enable_formula: document.getElementById('formula').checked,
+    enable_table:   document.getElementById('tables').checked,
+  };
+  const concurrency = parseInt(document.getElementById('concurrency').value);
+
+  // Reset idle items
+  queue.filter(q => q.status === 'idle').forEach(q => updateQueueItem(q.id, { status:'idle', md:'', error:'' }));
+
+  const pending = queue.filter(q => q.status !== 'done'); // skip already done
+  addLog('info', `Iniciando lote: ${pending.length} archivo(s), concurrencia ${concurrency}`);
+
+  // Process with concurrency pool
+  let idx = 0;
+  async function worker() {
+    while (idx < pending.length && !stopRequested) {
+      const item = pending[idx++];
+      await processOne(token, item, opts);
+    }
+  }
+  const workers = Array.from({ length: concurrency }, worker);
+  await Promise.all(workers);
+
+  batchRunning = false;
+  document.getElementById('parse-btn').disabled = false;
+  document.getElementById('parse-btn').innerHTML = '<span>⚡ Procesar lote</span>';
+  document.getElementById('btn-stop').disabled = true;
+
+  const done  = queue.filter(q => q.status === 'done').length;
+  const errors = queue.filter(q => q.status === 'error').length;
+  addLog('ok', `Lote finalizado: ${done} OK, ${errors} error(es)`);
+  toast(`Lote completado: ${done}✓ ${errors}✗`, done > 0 ? 'ok' : 'err');
+  if (done) document.getElementById('btn-dl-all').disabled = false;
+}
+
+async function processOne(token, item, opts) {
+  try {
+    updateQueueItem(item.id, { status:'uploading' });
+    addLog('wait', `[${item.name}] Subiendo…`);
+    const taskId = await uploadFileAndCreateTask(token, item.file, opts);
+
+    updateQueueItem(item.id, { status:'processing' });
+    addLog('wait', `[${item.name}] Tarea: ${taskId}`);
+    renderResultTabs();
+
+    const md = await pollTaskForResult(token, taskId, item);
+    results[item.id] = md;
+    updateQueueItem(item.id, { status:'done', md });
+    addLog('ok', `[${item.name}] ✓ ${md.length} chars`);
+
+    // Auto-show first result
+    if (!activeTab) showResult(item.id);
+
+  } catch(err) {
+    updateQueueItem(item.id, { status:'error', error: err.message });
+    addLog('err', `[${item.name}] ${err.message}`);
+  }
+}
+
+function stopBatch() {
+  stopRequested = true;
+  document.getElementById('btn-stop').disabled = true;
+  addLog('wait','Deteniendo al terminar las tareas activas…');
+}
+
+// ════════════════════════════════════════════
+//  API calls
+// ════════════════════════════════════════════
+async function uploadFileAndCreateTask(token, file, opts) {
+  // Step 1: presigned URL
+  const initRes = await fetch(`${API_BASE}/file-urls/batch`, {
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},
+    body: JSON.stringify({ files:[{ name:file.name, size:file.size, type:'file' }] })
+  });
+  const initJson = await initRes.json();
+  if (!initRes.ok || initJson.code !== 0) throw new Error(initJson.msg || `Error presigned ${initRes.status}`);
+  const { batch_id, file_urls } = initJson.data;
+  const { url: putUrl } = file_urls[0];
+
+  // Step 2: PUT binary
+  const putRes = await fetch(putUrl, { method:'PUT', body:file, headers:{'Content-Type':file.type||'application/octet-stream'} });
+  if (!putRes.ok) throw new Error(`Error subida HTTP ${putRes.status}`);
+
+  // Step 3: create batch task
+  const batchRes = await fetch(`${API_BASE}/extract/task/batch`, {
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},
+    body: JSON.stringify({ batch_id, model_version:opts.model, language:opts.language, is_ocr:opts.is_ocr, enable_formula:opts.enable_formula, enable_table:opts.enable_table })
+  });
+  const batchJson = await batchRes.json();
+  if (!batchRes.ok || batchJson.code !== 0) throw new Error(batchJson.msg || `Error batch ${batchRes.status}`);
+  const tasks = batchJson.data?.tasks || batchJson.data?.task_ids || [batchJson.data];
+  return tasks[0]?.task_id || tasks[0];
+}
+
+async function pollTaskForResult(token, taskId, item) {
+  let attempts = 0;
+  const MAX = 150;
+  return new Promise((resolve, reject) => {
+    const poll = async () => {
+      attempts++;
+      if (attempts > MAX) { reject(new Error('Timeout (5 min)')); return; }
+      if (stopRequested) { reject(new Error('Detenido por el usuario')); return; }
+      try {
+        const res = await fetch(`${API_BASE}/extract/task/${taskId}`, { headers:{'Authorization':`Bearer ${token}`} });
+        const json = await res.json();
+        if (!res.ok || json.code !== 0) { reject(new Error(json.msg || `Poll error ${res.status}`)); return; }
+        const { state } = json.data;
+        if (state === 'done') {
+          const md = await extractMd(json.data, token);
+          resolve(md);
+        } else if (state === 'failed') {
+          reject(new Error(`Tarea fallida: ${json.data.err_msg||'sin detalles'}`));
+        } else {
+          setTimeout(poll, 2500);
+        }
+      } catch(e) { reject(e); }
+    };
+    poll();
+  });
+}
+
+async function extractMd(data, token) {
+  const md = data?.result?.markdown || data?.markdown;
+  if (md) {
+    if (md.startsWith('http')) {
+      const r = await fetch(md);
+      if (!r.ok) throw new Error('No se pudo descargar el Markdown');
+      return await r.text();
+    }
+    return md;
+  }
+  const zipUrl = data?.full_zip_url || data?.result?.full_zip_url;
+  if (zipUrl) return `> Resultado disponible como ZIP\n\n[⬇ Descargar ZIP](${zipUrl})\n\nEl Markdown y las imágenes están incluidos en el ZIP.`;
+  throw new Error('Markdown no encontrado en la respuesta');
+}
+
+// ════════════════════════════════════════════
+//  Viewer
+// ════════════════════════════════════════════
+function showResult(id) {
+  const md = results[id];
+  if (!md) return;
+  activeTab = id;
+  renderResultTabs();
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('md-raw').textContent = md;
+  document.getElementById('md-preview').innerHTML = marked.parse(md);
+  const raw = document.getElementById('tab-raw').classList.contains('active');
+  document.getElementById('md-raw').classList.toggle('hidden', !raw);
+  document.getElementById('md-preview').classList.toggle('hidden', raw);
+  document.getElementById('btn-copy').disabled = false;
+  document.getElementById('btn-download').disabled = false;
+}
+
+function clearViewer() {
+  document.getElementById('empty-state').style.display = '';
+  document.getElementById('md-raw').textContent = '';
+  document.getElementById('md-raw').classList.add('hidden');
+  document.getElementById('md-preview').innerHTML = '';
+  document.getElementById('md-preview').classList.add('hidden');
+  document.getElementById('btn-copy').disabled = true;
+  document.getElementById('btn-download').disabled = true;
+}
+
+function switchTab(tab) {
+  document.getElementById('tab-raw').classList.toggle('active', tab==='raw');
+  document.getElementById('tab-preview').classList.toggle('active', tab==='preview');
+  document.getElementById('md-raw').classList.toggle('hidden', tab!=='raw');
+  document.getElementById('md-preview').classList.toggle('hidden', tab!=='preview');
+}
+
+// ════════════════════════════════════════════
+//  Download
+// ════════════════════════════════════════════
+async function copyMarkdown() {
+  if (activeTab === null || !results[activeTab]) return;
+  await navigator.clipboard.writeText(results[activeTab]);
+  toast('Copiado al portapapeles','ok');
+}
+
+function downloadCurrent() {
+  if (activeTab === null || !results[activeTab]) return;
+  const item = queue.find(q => q.id === activeTab);
+  const name = (item?.name || 'documento').replace(/\.[^.]+$/,'') + '.md';
+  triggerDownload(new Blob([results[activeTab]],{type:'text/markdown'}), name);
+}
+
+async function downloadAll() {
+  const done = queue.filter(q => q.status === 'done');
+  if (!done.length) { toast('No hay resultados para descargar','err'); return; }
+  toast('Generando ZIP…','ok');
+  const zip = new JSZip();
+  done.forEach(item => {
+    const name = item.name.replace(/\.[^.]+$/,'') + '.md';
+    zip.file(name, results[item.id] || '');
+  });
+  const blob = await zip.generateAsync({ type:'blob', compression:'DEFLATE' });
+  triggerDownload(blob, `mineru-batch-${Date.now()}.zip`);
+  toast(`ZIP con ${done.length} archivo(s) descargado`,'ok');
+}
+
+function triggerDownload(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ════════════════════════════════════════════
+//  Token
+// ════════════════════════════════════════════
+function saveToken() {
+  const t = document.getElementById('token').value.trim();
+  if (!t) return toast('Token vacío','err');
+  localStorage.setItem(LS_TOKEN, t);
+  toast('Token guardado','ok');
+}
+function clearToken() {
+  localStorage.removeItem(LS_TOKEN);
+  document.getElementById('token').value = '';
+  toast('Token eliminado','ok');
+}
+
+// ════════════════════════════════════════════
+//  Log
+// ════════════════════════════════════════════
+function addLog(type, msg) {
+  const box = document.getElementById('log');
+  const t = new Date().toLocaleTimeString('es',{hour12:false});
+  const icons = {ok:'✓',err:'✗',wait:'…',info:'·'};
+  const div = document.createElement('div');
+  div.className = 'log-line';
+  div.innerHTML = `<span class="log-time">${t}</span><span class="log-${type}">${icons[type]||'·'} ${msg}</span>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ════════════════════════════════════════════
+//  Utils
+// ════════════════════════════════════════════
+function fmtSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/1048576).toFixed(1) + ' MB';
+}
+
+function toast(msg, type='ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `show ${type}`;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.className='', 3000);
+}
+</script>
+</body>
+</html>
